@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Subscriber Dash - EDM</title>
+<style>
+  body { margin: 0; font-family: 'Arial', sans-serif; overflow: hidden; background: #111; color: #fff; }
+  canvas { display: block; margin: 0 auto; border: 2px solid #444; }
+
+  /* Menus */
+  #menu, #restartMenu, #customMenu {
+    position: absolute; top:0; left:0; width:100%; height:100%;
+    display:flex; flex-direction:column; justify-content:center; align-items:center;
+    background: rgba(0,0,0,0.9); z-index:10;
+    backdrop-filter: blur(10px);
+  }
+
+  h1, h2, p { margin: 10px; text-shadow: 0 0 10px #ff00ff, 0 0 20px #00ffff; }
+
+  button, select, input {
+    margin: 10px; padding: 12px 25px; font-size: 18px; cursor:pointer;
+    border:none; border-radius:12px; font-weight:bold;
+    background: linear-gradient(45deg, #ff0055, #00ffff, #ff00ff);
+    color: #fff; text-shadow: 0 0 5px #000;
+    transition: transform 0.2s, box-shadow 0.2s;
+  }
+  button:hover, select:hover, input:hover {
+    transform: scale(1.05);
+    box-shadow: 0 0 20px #ff00ff, 0 0 30px #00ffff;
+  }
+
+  select, input { background: linear-gradient(45deg, #00ffff, #ff00ff, #ff0055); }
+
+  #score { text-align:center; font-size:28px; margin-top:10px; text-shadow: 0 0 10px #ff00ff, 0 0 15px #00ffff; }
+</style>
+</head>
+<body>
+
+<!-- Main Menu -->
+<div id="menu">
+  <h1>SUBSCRIBER DASH</h1>
+  <button onclick="showCustomization()">Customize Player</button>
+  <p>Select Level:</p>
+  <button onclick="startGame(1)">Level 1</button>
+  <button onclick="startGame(2)">Level 2</button>
+  <button onclick="startGame(3)">Level 3</button>
+</div>
+
+<!-- Customization Menu -->
+<div id="customMenu" style="display:none;">
+  <h2>Customize Player</h2>
+  <label>Color: <input type="color" id="playerColor" value="#ff0000"></label>
+  <label>Shape: 
+    <select id="playerShape">
+      <option value="square">Square</option>
+      <option value="circle">Circle</option>
+    </select>
+  </label>
+  <button onclick="applyCustomization()">Apply & Back</button>
+</div>
+
+<!-- Restart Menu -->
+<div id="restartMenu" style="display:none;">
+  <h1>Game Over!</h1>
+  <p id="finalScore"></p>
+  <button onclick="restartGame()">Restart</button>
+  <button onclick="showMenu()">Main Menu</button>
+</div>
+
+<canvas id="gameCanvas" width="600" height="300"></canvas>
+<div id="score">Subscribers: 0</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const menu = document.getElementById('menu');
+const restartMenu = document.getElementById('restartMenu');
+const customMenu = document.getElementById('customMenu');
+const finalScore = document.getElementById('finalScore');
+let gameStarted = false;
+let baseSpeed = 3;
+let levelSpeed = baseSpeed;
+let checkpoint = 0;
+let hue = 0;
+
+// Player customization
+let playerSettings = { color: '#ff0000', shape: 'square' };
+
+// Player object
+let player = {
+  x: 50, y: 250, width: 30, height: 30,
+  dy: 0, gravity: 0.8, jumpPower: -18, grounded: false
+};
+
+let obstacles = [];
+let obstacleTimer = 0;
+let subscribers = 0;
+let particles = [];
+
+function showCustomization() { menu.style.display='none'; customMenu.style.display='flex'; }
+function applyCustomization() {
+  playerSettings.color=document.getElementById('playerColor').value;
+  playerSettings.shape=document.getElementById('playerShape').value;
+  customMenu.style.display='none'; menu.style.display='flex';
+}
+function startGame(level){
+  menu.style.display='none'; restartMenu.style.display='none'; gameStarted=true;
+  subscribers=0; obstacles=[]; obstacleTimer=0; player.y=250; player.dy=0;
+  baseSpeed = 3+level*1.5; levelSpeed=baseSpeed; checkpoint=0; update();
+}
+function showMenu(){ menu.style.display='flex'; restartMenu.style.display='none'; gameStarted=false; }
+function restartGame(){ startGame(checkpoint+1); }
+
+function spawnObstacle(){
+  let height=Math.random()*60+30;
+  obstacles.push({
+    x: canvas.width, y: canvas.height-height, width: 40, height: height,
+    colorHue: Math.random()*360
+  });
+}
+
+function createJumpParticles(){
+  for(let i=0;i<10;i++){
+    particles.push({
+      x: player.x+player.width/2, y: player.y+player.height,
+      dx:(Math.random()-0.5)*2, dy: Math.random()*-2, life:30, colorHue:hue
+    });
+  }
+}
+
+function updateParticles(){
+  particles.forEach((p,index)=>{
+    p.x+=p.dx; p.y+=p.dy; p.dy+=0.1; p.life--;
+    ctx.fillStyle=`hsl(${p.colorHue},100%,50%)`;
+    ctx.fillRect(p.x,p.y,2,2);
+    if(p.life<=0) particles.splice(index,1);
+  });
+}
+
+function drawSpikes(ob){
+  let spikeHeight = 15;
+  let spikeCount = Math.floor(ob.width / 5);
+  ctx.fillStyle = `hsl(${(ob.colorHue+60)%360},100%,60%)`;
+  for(let i=0;i<spikeCount;i++){
+    let x = ob.x + i*5;
+    ctx.beginPath();
+    ctx.moveTo(x, ob.y);
+    ctx.lineTo(x+2.5, ob.y - spikeHeight);
+    ctx.lineTo(x+5, ob.y);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+function update(){
+  if(!gameStarted) return;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+
+  // EDM Background
+  const grad = ctx.createLinearGradient(0,0,canvas.width,canvas.height);
+  grad.addColorStop(0, `hsl(${(hue)%360},80%,20%)`);
+  grad.addColorStop(0.5, `hsl(${(hue+120)%360},80%,25%)`);
+  grad.addColorStop(1, `hsl(${(hue+240)%360},80%,30%)`);
+  ctx.fillStyle=grad;
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  hue+=1;
+
+  // Increase speed gradually
+  levelSpeed+=0.001;
+
+  // Player physics
+  player.dy+=player.gravity;
+  player.y+=player.dy;
+  if(player.y+player.height>canvas.height){ player.y=canvas.height-player.height; player.dy=0; player.grounded=true; }
+  else player.grounded=false;
+
+  // Draw player
+  ctx.fillStyle=playerSettings.color;
+  if(playerSettings.shape==='square') ctx.fillRect(player.x,player.y,player.width,player.height);
+  else { ctx.beginPath(); ctx.arc(player.x+player.width/2,player.y+player.height/2,player.width/2,0,Math.PI*2); ctx.fill(); }
+
+  // Obstacles
+  obstacleTimer++;
+  if(obstacleTimer>90){ spawnObstacle(); obstacleTimer=0; }
+
+  for(let i=obstacles.length-1;i>=0;i--){
+    obstacles[i].x -= levelSpeed;
+    const obsGrad = ctx.createLinearGradient(obstacles[i].x,obstacles[i].y,obstacles[i].x+obstacles[i].width,obstacles[i].y+obstacles[i].height);
+    obsGrad.addColorStop(0, `hsl(${obstacles[i].colorHue},100%,50%)`);
+    obsGrad.addColorStop(1, `hsl(${(obstacles[i].colorHue+180)%360},100%,50%)`);
+    ctx.fillStyle=obsGrad;
+    ctx.fillRect(obstacles[i].x,obstacles[i].y,obstacles[i].width,obstacles[i].height);
+
+    drawSpikes(obstacles[i]);
+
+    // Collision detection
+    if(player.x<obstacles[i].x+obstacles[i].width && player.x+player.width>obstacles[i].x &&
+       player.y<obstacles[i].y+obstacles[i].height && player.y+player.height>obstacles[i].y) gameOver();
+
+    if(obstacles[i].x+obstacles[i].width<0){ obstacles.splice(i,1); checkpoint++; }
+  }
+
+  updateParticles();
+  document.getElementById('score').innerText = 'Subscribers: '+subscribers;
+
+  requestAnimationFrame(update);
+}
+
+window.addEventListener('keydown',(e)=>{
+  if(!gameStarted) return;
+  if(e.code==='Space' && player.grounded){ player.dy=player.jumpPower; subscribers++; createJumpParticles(); }
+});
+
+function gameOver(){ gameStarted=false; finalScore.innerText='You earned '+subscribers+' subscribers!'; restartMenu.style.display='flex'; }
+</script>
+</body>
+</html>
